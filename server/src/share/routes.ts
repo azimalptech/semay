@@ -6,16 +6,22 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
 import {
   isAndroidUserAgent,
+  isIosUserAgent,
   pickLang,
+  renderGetAppPage,
   renderNotFoundPage,
   renderSharePage,
   renderTooManyPage,
   type ShareKind,
 } from "./html.js";
 
-// The five PUBLIC, unauthenticated routes this API serves outside /api/v1:
+// The PUBLIC, unauthenticated routes this API serves outside /api/v1:
 //
 //   GET /p/:id  /r/:id  /s/:id                  the share page (HTML)
+//   GET /app                                    the one store link: iPhone →
+//                                               App Store, Android → Google
+//                                               Play, anyone else → a page
+//                                               with both buttons
 //   GET /.well-known/assetlinks.json            Android App Links
 //   GET /.well-known/apple-app-site-association iOS Universal Links
 //
@@ -110,6 +116,17 @@ export function appleAppSiteAssociationBody(): unknown | null {
       ],
     },
   };
+}
+
+/** Where /app sends this browser: the store for its platform, or `null` for
+ * "show the page" — a desktop, a link-preview bot, or a phone whose store URL
+ * is not configured yet (empty = listing not published; config.ts). Never a
+ * guessed URL: an unconfigured store falls back to the page's "coming soon"
+ * badge rather than a store 404. */
+export function storeRedirectFor(ua: string | undefined): string | null {
+  if (isIosUserAgent(ua)) return config.SHARE_APPSTORE_URL === "" ? null : config.SHARE_APPSTORE_URL;
+  if (isAndroidUserAgent(ua)) return config.SHARE_PLAY_URL === "" ? null : config.SHARE_PLAY_URL;
+  return null;
 }
 
 // Route-level cap on top of the global one (app.ts). Skipped under test for
@@ -249,6 +266,36 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
         sendPage(req, reply, kind, req.params.id)
       );
     }
+  }
+
+  // The single link to hand out for installing the app. Both spellings, for
+  // the same ignoreTrailingSlash reason as the share pages above.
+  for (const spelling of ["/app", "/app/"]) {
+    app.get(spelling, shareRateLimit, async (req, reply) => {
+      const target = storeRedirectFor(req.headers["user-agent"]);
+      reply
+        .header("Vary", "User-Agent, Accept-Language")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer");
+      if (target !== null) {
+        // no-store, not a cacheable 301/302: a browser or CDN that kept the
+        // redirect would keep sending people to an old listing after the URL
+        // in .env changes.
+        return reply.code(302).header("Location", target).header("Cache-Control", "no-store").send();
+      }
+      return reply
+        .type("text/html; charset=utf-8")
+        .header("Content-Security-Policy", PAGE_CSP)
+        .header("Cache-Control", "public, max-age=60, s-maxage=300")
+        .send(
+          renderGetAppPage({
+            lang: langOf(req),
+            baseUrl: sharePublicBaseUrl(),
+            playUrl: config.SHARE_PLAY_URL,
+            appStoreUrl: config.SHARE_APPSTORE_URL,
+          })
+        );
+    });
   }
 
   app.get("/share-assets/semay.png", shareRateLimit, async (_req, reply) => {

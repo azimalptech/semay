@@ -763,6 +763,10 @@ describe("authz matrix: public share routes", () => {
     `/p/${ID}/`,
     `/s/${ID}/`,
     "/.well-known/assetlinks.json",
+    // The one store link. With no User-Agent (as here) it is the 200 page;
+    // the per-platform 302s are covered in share.pages.test.ts.
+    "/app",
+    "/app/",
   ];
 
   beforeAll(async () => {

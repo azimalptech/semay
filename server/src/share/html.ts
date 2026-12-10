@@ -37,6 +37,8 @@ type Strings = {
   readonly notFoundBody: string;
   readonly busyTitle: string;
   readonly busyBody: string;
+  readonly getAppTitle: string;
+  readonly getAppBody: string;
 };
 
 // Turkmen is the default everywhere in this product (mobile/lib/core/l10n.dart);
@@ -63,6 +65,8 @@ const STRINGS: Record<ShareLang, Strings> = {
     notFoundBody: "Bu salgy nädogry ýa-da könelen. SeMay programmasyny açyp gözläň.",
     busyTitle: "Birsalym garaşyň",
     busyBody: "Şu wagt haýyş köp geldi. Birnäçe sekuntdan soň sahypany täzeläň.",
+    getAppTitle: "SeMay programmasy",
+    getAppBody: "SeMay programmasyny telefonyňa gur:",
   },
   ru: {
     title: (k) =>
@@ -82,6 +86,8 @@ const STRINGS: Record<ShareLang, Strings> = {
     notFoundBody: "Эта ссылка неверна или устарела. Откройте приложение SeMay и найдите нужное.",
     busyTitle: "Подождите немного",
     busyBody: "Сейчас слишком много запросов. Обновите страницу через несколько секунд.",
+    getAppTitle: "Приложение SeMay",
+    getAppBody: "Установите SeMay на свой телефон:",
   },
   en: {
     title: (k) =>
@@ -101,6 +107,8 @@ const STRINGS: Record<ShareLang, Strings> = {
     notFoundBody: "This link is wrong or has expired. Open the SeMay app and look there.",
     busyTitle: "One moment",
     busyBody: "Too many requests right now. Reload this page in a few seconds.",
+    getAppTitle: "The SeMay app",
+    getAppBody: "Install SeMay on your phone:",
   },
 };
 
@@ -141,6 +149,16 @@ export function pickLang(queryLang: unknown, acceptLanguage: string | undefined)
 export function isAndroidUserAgent(ua: string | undefined): boolean {
   if (!ua) return false;
   return /android/i.test(ua) && !/windows phone/i.test(ua);
+}
+
+/** iPhone, iPad and iPod touch. iPadOS 13+ Safari reports itself as a Mac
+ * ("Macintosh"), so it is NOT caught here and gets the page with both store
+ * buttons instead — harmless, since SeMay is iPhone-only anyway. Windows Phone
+ * UAs carry "iPhone" and "Android" for compatibility and are excluded from
+ * both checks. */
+export function isIosUserAgent(ua: string | undefined): boolean {
+  if (!ua) return false;
+  return /\b(iphone|ipad|ipod)\b/i.test(ua) && !/windows phone/i.test(ua);
 }
 
 export function openAppHref(opts: {
@@ -318,6 +336,44 @@ export function renderNotFoundPage(o: {
       `<h1>${esc(s.notFoundTitle)}</h1>`,
       `<p>${esc(s.notFoundBody)}</p>`,
       `<p class="hint">${esc(s.noApp)}</p>`,
+      storeLinks(s, o.playUrl, o.appStoreUrl),
+    ].join("\n"),
+  });
+}
+
+/** The "get the app" page behind the single store link (/app). Only shown to
+ * whoever is NOT redirected straight to a store: desktop browsers, link
+ * preview bots (Telegram, WhatsApp, Facebook — hence the OpenGraph tags), and
+ * phones whose store URL is not configured yet. */
+export function renderGetAppPage(o: {
+  lang: ShareLang;
+  baseUrl: string;
+  playUrl: string;
+  appStoreUrl: string;
+}): string {
+  const s = STRINGS[o.lang];
+  const canonical = `${o.baseUrl}/app`;
+  const image = `${o.baseUrl}/share-assets/semay.png`;
+  const head = [
+    `<link rel="canonical" href="${esc(canonical)}">`,
+    `<meta name="description" content="${esc(s.getAppBody)}">`,
+    `<meta property="og:site_name" content="SeMay">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${esc(s.getAppTitle)}">`,
+    `<meta property="og:description" content="${esc(s.getAppBody)}">`,
+    `<meta property="og:url" content="${esc(canonical)}">`,
+    `<meta property="og:image" content="${esc(image)}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+  ].join("\n");
+  return shell({
+    lang: o.lang,
+    title: s.getAppTitle,
+    head,
+    body: [
+      `<h1>${esc(s.getAppTitle)}</h1>`,
+      `<p>${esc(s.getAppBody)}</p>`,
       storeLinks(s, o.playUrl, o.appStoreUrl),
     ].join("\n"),
   });

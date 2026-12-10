@@ -770,6 +770,7 @@ after the rate limiter and before the API groups):
 | Route | Returns |
 |---|---|
 | `GET /p/:id`, `/r/:id`, `/s/:id` (and each with a trailing slash) | `text/html; charset=utf-8` — the share page |
+| `GET /app` (and `/app/`) | **The one store link** to hand out (`https://semaycollection.com/app`). iPhone/iPad/iPod → `302` to `SHARE_APPSTORE_URL`; Android → `302` to `SHARE_PLAY_URL`; anything else (desktop, link-preview bots, or a phone whose store URL is still empty) → `200` HTML page with both store buttons and OpenGraph tags. The `302` is `no-store`, so changing a store URL in `.env` takes effect at once. iPadOS Safari reports itself as a Mac and gets the page — harmless, the app is iPhone-only. |
 | `GET /share-assets/semay.png` | the 1200×630 `og:image`, read into memory once at boot |
 | `GET /.well-known/assetlinks.json` | `application/json` — Android App Links |
 | `GET /.well-known/apple-app-site-association` | `application/json`, **no file extension** — iOS Universal Links; **404 while `SHARE_IOS_APP_ID` is empty**, see below |

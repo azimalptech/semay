@@ -145,7 +145,10 @@ retype it. The ones worth calling out specifically:
     exist sends the recipient to a store 404, which is worse than the badge.
     `SHARE_PLAY_URL` does double duty — it is also the Android "Open in SeMay"
     button's `S.browser_fallback_url`, i.e. where Chrome goes when the app is
-    not installed (§5e).
+    not installed (§5e). Both also drive the single store link
+    `https://semaycollection.com/app` (iPhone → App Store, Android → Google
+    Play); while one is empty, that platform gets a page with a `Ýakynda`
+    badge instead of a redirect.
   - `SHARE_IOS_APP_ID` (`<TEAM ID>.com.semay.semay`) stays empty until the app
     ships the associated-domains entitlement — see §5e. While it is empty
     `/.well-known/apple-app-site-association` answers **404 by design**, not an
@@ -462,6 +465,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://semaycollection
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://semaycollection.com/p/nope   # 404 text/html  (NOT the JSON error)
 curl -s https://semaycollection.com/.well-known/assetlinks.json | node -e "let j=JSON.parse(require('fs').readFileSync(0));console.log(j[0].target.package_name, j[0].target.sha256_cert_fingerprints)"
 curl -s -o /dev/null -w '%{http_code}\n' https://semaycollection.com/.well-known/apple-app-site-association   # 404 until SHARE_IOS_APP_ID is set, then 200
+# The single store link: iPhone → App Store, Android → Play (302 once each URL is set), desktop → 200 page
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' https://semaycollection.com/app
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -A 'Mozilla/5.0 (Linux; Android 14) Chrome/120' https://semaycollection.com/app
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://semaycollection.com/app
 # Where an Android recipient WITHOUT the app actually lands:
 curl -s -A 'Mozilla/5.0 (Linux; Android 14) Chrome/120' https://semaycollection.com/p/$ID | grep -o 'S.browser_fallback_url=[^;]*'
 ```

@@ -9,9 +9,11 @@ import {
   appleAppSiteAssociationBody,
   assetLinksBody,
   sharePublicBaseUrl,
+  storeRedirectFor,
 } from "../src/share/routes.js";
 import {
   esc,
+  isIosUserAgent,
   openAppHref,
   pickLang,
   renderNotFoundPage,
@@ -498,6 +500,121 @@ describe("public share pages", () => {
       expect(pickLang(undefined, "ru;q=0, en;q=0.5")).toBe("en");
       expect(pickLang("RU", "en")).toBe("ru");
       expect(pickLang(["ru"], "en")).toBe("en"); // array query param — not a string
+    });
+  });
+
+  describe("GET /app — the one store link", () => {
+    const PLAY = "https://play.google.com/store/apps/details?id=com.semay.semay";
+    const APPSTORE = "https://apps.apple.com/app/id6814409437";
+    const DESKTOP_UA =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    type StoreCfg = { SHARE_PLAY_URL: string; SHARE_APPSTORE_URL: string };
+
+    async function withStores<T>(play: string, appStore: string, fn: () => Promise<T>): Promise<T> {
+      const cfg = config as StoreCfg;
+      const saved = { play: cfg.SHARE_PLAY_URL, appStore: cfg.SHARE_APPSTORE_URL };
+      try {
+        cfg.SHARE_PLAY_URL = play;
+        cfg.SHARE_APPSTORE_URL = appStore;
+        return await fn();
+      } finally {
+        cfg.SHARE_PLAY_URL = saved.play;
+        cfg.SHARE_APPSTORE_URL = saved.appStore;
+      }
+    }
+
+    it.each(["/app", "/app/"])("%s sends an iPhone to the App Store", async (url) => {
+      await withStores(PLAY, APPSTORE, async () => {
+        const res = await app.inject({ method: "GET", url, headers: { "user-agent": IPHONE_UA } });
+        expect(res.statusCode).toBe(302);
+        expect(res.headers["location"]).toBe(APPSTORE);
+        expect(res.headers["cache-control"]).toBe("no-store");
+        expect(String(res.headers["vary"])).toContain("User-Agent");
+      });
+    });
+
+    it.each(["/app", "/app/"])("%s sends an Android phone to Google Play", async (url) => {
+      await withStores(PLAY, APPSTORE, async () => {
+        const res = await app.inject({ method: "GET", url, headers: { "user-agent": ANDROID_UA } });
+        expect(res.statusCode).toBe(302);
+        expect(res.headers["location"]).toBe(PLAY);
+        expect(res.headers["cache-control"]).toBe("no-store");
+      });
+    });
+
+    it("shows a desktop browser (and link-preview bots) a page with both store buttons", async () => {
+      await withStores(PLAY, APPSTORE, async () => {
+        for (const ua of [DESKTOP_UA, "TelegramBot (like TwitterBot)", undefined]) {
+          const res = await app.inject({
+            method: "GET",
+            url: "/app",
+            headers: ua === undefined ? {} : { "user-agent": ua },
+          });
+          expect(res.statusCode, String(ua)).toBe(200);
+          expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
+          expect(res.headers["location"]).toBeUndefined();
+          expect(res.body).toContain(`href="${esc(PLAY)}"`);
+          expect(res.body).toContain(`href="${esc(APPSTORE)}"`);
+          expect(res.body).toContain('property="og:title"');
+          expect(res.body).not.toMatch(/<script/i);
+          expect(String(res.headers["content-security-policy"])).not.toContain("script-src");
+        }
+      });
+    });
+
+    it("never redirects to a store that is not configured — the phone gets the page instead", async () => {
+      await withStores(PLAY, "", async () => {
+        const res = await app.inject({ method: "GET", url: "/app", headers: { "user-agent": IPHONE_UA } });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers["location"]).toBeUndefined();
+        expect(res.body).toContain("App Store · Ýakynda");
+      });
+      await withStores("", APPSTORE, async () => {
+        const res = await app.inject({ method: "GET", url: "/app", headers: { "user-agent": ANDROID_UA } });
+        expect(res.statusCode).toBe(200);
+        expect(res.body).toContain("Google Play · Ýakynda");
+      });
+    });
+
+    it("localises the page like the share pages do", async () => {
+      const ru = await app.inject({ method: "GET", url: "/app?lang=ru" });
+      expect(ru.body).toContain('<html lang="ru">');
+      expect(ru.body).toContain("Приложение SeMay");
+      const en = await app.inject({
+        method: "GET",
+        url: "/app",
+        headers: { "accept-language": "en-US,en;q=0.9" },
+      });
+      expect(en.body).toContain("The SeMay app");
+    });
+
+    it("tells iOS devices apart from everything else", () => {
+      expect(isIosUserAgent(IPHONE_UA)).toBe(true);
+      expect(
+        isIosUserAgent("Mozilla/5.0 (iPad; CPU OS 16_6 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148")
+      ).toBe(true);
+      // Instagram's in-app browser on iPhone still carries "iPhone".
+      expect(
+        isIosUserAgent(
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21B80 Instagram 307.0.0.34.111"
+        )
+      ).toBe(true);
+      expect(isIosUserAgent(ANDROID_UA)).toBe(false);
+      expect(isIosUserAgent(DESKTOP_UA)).toBe(false);
+      expect(isIosUserAgent(undefined)).toBe(false);
+      expect(
+        isIosUserAgent(
+          "Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft; Lumia 950) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/52.0 Mobile Safari/537.36 Edge/15.14977 iPhone"
+        )
+      ).toBe(false);
+    });
+
+    it("storeRedirectFor returns null for every platform while nothing is configured", async () => {
+      await withStores("", "", async () => {
+        expect(storeRedirectFor(IPHONE_UA)).toBeNull();
+        expect(storeRedirectFor(ANDROID_UA)).toBeNull();
+        expect(storeRedirectFor(DESKTOP_UA)).toBeNull();
+      });
     });
   });
 });
